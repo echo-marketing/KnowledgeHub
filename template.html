@@ -1175,6 +1175,7 @@ async function recordView(articleId) {
     if (res.ok) {
       const data = await res.json();
       viewCounts[articleId] = parseInt(data.value, 10) || 0;
+      saveCountCache();
     }
   } catch (e) {
     console.error('조회수 기록 실패', e);
@@ -1221,6 +1222,7 @@ async function toggleHelpful(articleId) {
   // 서버의 최신 값으로 맞춤 (그사이 다른 사람이 누른 것도 반영)
   raw[field] = serverValue;
   helpfulCounts[articleId] = netHelpful(articleId);
+  saveCountCache();
   render();
 }
 
@@ -1710,11 +1712,43 @@ async function init() {
   renderCategoryNav();
   render();
 
-  // 2) 최신 조회수·추천수는 뒤에서 받아와 다시 그린다
-  await Promise.all([loadViewCounts(), loadHelpfulCounts()]);
+  // 2) 최신 조회수·추천수는 counts.json 한 번으로 받아와 다시 그린다
+  await loadAllCounts();
   saveCountCache();
   renderCategoryNav();
   render();
+}
+
+// ---------- counts.json 스냅샷 (매시간 GitHub Actions가 생성) ----------
+// 아티클마다 CountAPI를 부르던 것을 파일 하나로 대체한다.
+// 스냅샷이 없거나 실패하면 예전 방식(아티클별 호출)으로 자동 전환.
+async function loadAllCounts() {
+  try {
+    const res = await fetch('counts.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const snap = await res.json();
+    mergeCounts(snap.views || {}, snap.helpful || {});
+  } catch (e) {
+    console.warn('counts.json 불러오기 실패, 개별 조회로 전환', e);
+    await Promise.all([loadViewCounts(), loadHelpfulCounts()]);
+  }
+}
+
+// 카운터는 늘기만 하므로, 캐시(내가 방금 누른 것 포함)와 스냅샷 중 큰 값을 쓴다
+function mergeCounts(views, helpful) {
+  Object.keys(views).forEach(id => {
+    viewCounts[id] = Math.max(viewCounts[id] || 0, views[id] || 0);
+  });
+  Object.keys(helpful).forEach(id => {
+    const cur = helpfulRaw[id] || { plus: 0, minus: 0 };
+    const snap = helpful[id] || {};
+    helpfulRaw[id] = {
+      plus: Math.max(cur.plus || 0, snap.plus || 0),
+      minus: Math.max(cur.minus || 0, snap.minus || 0),
+    };
+  });
+  helpfulCounts = {};
+  Object.keys(helpfulRaw).forEach(id => { helpfulCounts[id] = netHelpful(id); });
 }
 
 // ---------- 카운트 캐시 (재방문 시 즉시 표시용) ----------

@@ -910,7 +910,7 @@
 </div>
 
 <script>
-const LAST_SYNCED = '2026-11-30 오전 7:05';
+const LAST_SYNCED = '2026-11-30 오전 11:24';
 
 const ARTICLES = [
   {
@@ -4855,9 +4855,39 @@ async function init() {
   document.getElementById('last-updated').textContent = LAST_SYNCED + ' 동기화';
   expandedId = null;
   loadVisitCounter(); // 표 표시를 기다리게 하지 않도록 따로 실행
-  await Promise.all([loadViewCounts(), loadHelpfulCounts()]);
+
+  // 1) 지난번에 받아둔 숫자가 있으면 그걸로 먼저 표를 바로 그린다
+  applyCachedCounts();
   renderCategoryNav();
   render();
+
+  // 2) 최신 조회수·추천수는 뒤에서 받아와 다시 그린다
+  await Promise.all([loadViewCounts(), loadHelpfulCounts()]);
+  saveCountCache();
+  renderCategoryNav();
+  render();
+}
+
+// ---------- 카운트 캐시 (재방문 시 즉시 표시용) ----------
+const COUNT_CACHE_KEY = 'kh_count_cache';
+
+function applyCachedCounts() {
+  try {
+    const c = JSON.parse(localStorage.getItem(COUNT_CACHE_KEY));
+    if (!c) return;
+    viewCounts = c.views || {};
+    helpfulRaw = c.helpful || {};
+    helpfulCounts = {};
+    Object.keys(helpfulRaw).forEach(id => { helpfulCounts[id] = netHelpful(id); });
+  } catch (e) { /* 캐시가 없거나 깨졌으면 무시 */ }
+}
+
+function saveCountCache() {
+  try {
+    localStorage.setItem(COUNT_CACHE_KEY, JSON.stringify({
+      views: viewCounts, helpful: helpfulRaw, t: Date.now()
+    }));
+  } catch (e) { /* 저장 불가 환경이면 무시 */ }
 }
 
 document.getElementById('search-input').addEventListener('input', () => { expandedId = null; render(); });
